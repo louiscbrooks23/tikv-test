@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tikv-rawkv-load
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: tikv-load
+  template:
+    metadata:
+      labels:
+        app: tikv-load
+    spec:
+      containers:
+        - name: load
+          image: golang:1.22
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              export GO111MODULE=on
+
+              cat <<'EOF' > main.go
+              package main
+
+              import (
+                  "context"
+                  "fmt"
+                  "sync"
+                  "time"
+
+                  "github.com/tikv/client-go/v2/config"
+                  "github.com/tikv/client-go/v2/rawkv"
+              )
+
+              func main() {
+                  pdAddr := "basic-pd:2379"
+
+                  client, err := rawkv.NewClient(
+                      context.Background(),
+                      []string{pdAddr},
+                      config.Security{},
+                  )
+                  if err != nil {
+                      panic(err)
+                  }
+                  defer client.Close()
+
+                  ctx := context.Background()
+
+                  for i := 0; ; i++ {
+                      key := []byte(fmt.Sprintf("key-%d", i))
+                      val := []byte("load")
+
+                      _ = client.Put(ctx, key, val)
+
+                      if i%100 == 0 {
+                          fmt.Printf("wrote %d keys\n", i)
+                      }
+                  }
+              }
+              EOF
+
+              go mod init load
+              go get github.com/tikv/client-go/v2/rawkv
+              go run main.go
